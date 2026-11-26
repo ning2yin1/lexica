@@ -1,5 +1,5 @@
 const prefix = `lexica:${self.registration.scope}:`;
-const version = `${prefix}1.0.0`;
+const version = `${prefix}1.0.1`;
 const shell = [
   './index.html', './style.css', './app.js', './data.js', './sound.js', './manifest.json',
   './assets/icons.js', './assets/icon.svg', './assets/icon-180.png', './assets/icon-192.png',

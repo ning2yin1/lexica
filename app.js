@@ -32,14 +32,15 @@ const rarityOptions = rarities.map(rarity => [rarity, rarity]);
 function options(entries, selected) {
   return entries.map(([value, label]) => `<option value="${e(value)}"${value === selected ? ' selected' : ''}>${e(label)}</option>`).join('');
 }
-function cardFace(card) {
+function cardFace(card, fitWord = false) {
   const diamonds = '<i></i>'.repeat(rarities.indexOf(card.rarity) + 1);
+  const word = `<strong class="card-word" lang="en">${e(card.word)}</strong>`;
   return `<div class="card-face rarity-${card.rarity}" data-attribute="${card.attribute}">
     <span class="card-frame"></span><span class="corners"></span>
     ${rarityMark(card.rarity)}
     <div class="card-art">${icon(card.attribute)}<i></i><b></b></div>
     <span class="card-attribute">${card.attribute}</span>
-    <strong class="card-word" lang="en">${e(card.word)}</strong>
+    ${fitWord ? `<div class="card-word-slot">${word}</div>` : word}
     <span class="diamonds" aria-hidden="true">${diamonds}</span>
   </div>`;
 }
@@ -71,7 +72,46 @@ function renderFilters() {
     : filters.panel === 'sort' ? `<label>表示順<select data-filter="sort">${options(Object.entries(sortOptions), filters.sort)}</select></label>` : '';
 }
 const collator = new Intl.Collator('en', { sensitivity: 'base' });
+const wordMeasure = document.createElement('canvas').getContext('2d');
+const wordLayout = new ResizeObserver(([{ target }]) => {
+  const slots = [...target.querySelectorAll('.card-word-slot')];
+  if (!slots.length) return;
+  const { fontSize, fontWeight, fontFamily } = getComputedStyle(slots[0]);
+  const baseSize = parseFloat(fontSize);
+  const width = slots[0].clientWidth - 1;
+  if (width <= 0) return;
+  wordMeasure.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+  const measure = text => wordMeasure.measureText(text).width;
+  for (const slot of slots) {
+    const label = slot.firstElementChild;
+    const words = label.textContent.trim().split(/\s+/u);
+    let lines = [words.join(' ')];
+    let required = measure(lines[0]);
+    if (required > width && words.length > 1) {
+      // Choose the split with the smallest widest line, leaving each word intact.
+      let left = 1;
+      let right = words.length - 1;
+      while (left <= right) {
+        const split = Math.floor((left + right) / 2);
+        const first = words.slice(0, split).join(' ');
+        const second = words.slice(split).join(' ');
+        const firstWidth = measure(first);
+        const secondWidth = measure(second);
+        const widest = Math.max(firstWidth, secondWidth);
+        if (widest < required) {
+          lines = [first, second];
+          required = widest;
+        }
+        if (firstWidth < secondWidth) left = split + 1;
+        else right = split - 1;
+      }
+    }
+    label.textContent = lines.join('\n');
+    label.style.fontSize = required > width ? `${baseSize * width / required}px` : '';
+  }
+});
 function renderResults() {
+  wordLayout.disconnect();
   const query = filters.query.trim().toLowerCase();
   const age = (a, b) => a.acquiredDate.localeCompare(b.acquiredDate) || a.createdAt.localeCompare(b.createdAt);
   const rank = (a, b) => rarities.indexOf(a.rarity) - rarities.indexOf(b.rarity);
@@ -96,7 +136,8 @@ function renderResults() {
   const list = settings.view === 'list';
   results.innerHTML = `<div class="${list ? 'card-list' : 'card-grid'}">${visible.map(card => `<a class="card-link" href="#card/${encodeURIComponent(card.id)}">${list
     ? `<span class="list-art rarity-${card.rarity}">${icon(card.attribute)}</span><span class="list-text"><strong lang="en">${e(card.word)}</strong><small>${e(card.meanings.join('、'))}</small></span><span class="list-labels">${rarityMark(card.rarity)}<small>${attributes[card.attribute]}</small></span>`
-    : cardFace(card)}</a>`).join('')}</div>`;
+    : cardFace(card, true)}</a>`).join('')}</div>`;
+  if (!list) wordLayout.observe(results.firstElementChild);
 }
 function description(label, value) {
   return `<div class="description"><dt>${label}</dt><dd>${e(value)}</dd></div>`;
@@ -182,6 +223,7 @@ function route() {
 }
 let activePage = '';
 function render() {
+  wordLayout.disconnect();
   const { page, card } = route();
   const section = ['add', 'settings'].includes(page) ? page : 'collection';
   nav.innerHTML = [['collection', 'コレクション'], ['add', 'カード登録'], ['settings', '設定']].map(([key, label]) =>
